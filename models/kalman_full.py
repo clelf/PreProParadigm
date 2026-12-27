@@ -37,6 +37,7 @@ class HAudIn():
                  y,
                  q,
                  estimate_process_noise,
+                 estimate_b_as_mean_filtered_state,
                  min_transitions_before_PE,
                  max_tau_relative_change,
                  prior_state_means,
@@ -77,7 +78,9 @@ class HAudIn():
         # - estimation start criterion (one for both processes or one per process, shape (N_ctx,))
         # - largest relative change of tau per transition, e.g. 0.5: tau multiplied by 0.5 to 1.5 at most (one for both
         #   processes or one per process; None: no limit)
+        # - b estimated as the mean of the filtered state means (True) or by Eq. 31 of derivations-tb-edited.md (False)
         self.estimate_process_noise = estimate_process_noise
+        self.estimate_b_as_mean_filtered_state = estimate_b_as_mean_filtered_state
         self.min_transitions_before_PE = min_transitions_before_PE
         self.max_tau_relative_change = max_tau_relative_change
 
@@ -287,8 +290,8 @@ class HAudIn():
 
                 pred_means, pred_vars, kf_state = kf.kalman_online_step_multicontext(
                     self.y_trials[j, k], context_probabilities, kf_state, observation_noise,
-                    self.estimate_process_noise, self.min_transitions_before_PE, self.max_tau_relative_change,
-                    contexts_updated
+                    self.estimate_process_noise, self.estimate_b_as_mean_filtered_state,
+                    self.min_transitions_before_PE, self.max_tau_relative_change, contexts_updated
                 )
                 inf_states['hat_y_mean_ctx_trials_m'][j, k, :, i_m] = pred_means
                 inf_states['hat_y_var_ctx_trials_m'][j, k, :, i_m] = pred_vars
@@ -590,6 +593,7 @@ class HAudIn():
 
         # Start values and settings (one value per process -> one column per process)
         inf_df['estimate_process_noise'] = self.estimate_process_noise
+        inf_df['estimate_b_as_mean_filtered_state'] = self.estimate_b_as_mean_filtered_state
         inf_df['observation_noise_sir'] = self.observation_noise_sir
         start_values = {
             'min_transitions_before_PE': np.broadcast_to(self.min_transitions_before_PE, (self.N_ctx,)),

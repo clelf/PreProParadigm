@@ -7,7 +7,6 @@ Heuristics:
 
 Priors: probability that the tone at position j is the deviant, given that the earlier tones of the
 trial were standards ("prev_stds").
-- Given the rule of the trial: prior_tone_is_dev_given_rule_and_prev_stds
 - Global (ignoring rules/cues): prior_tone_is_dev_given_prev_stds
 - Given the previous rule (04/05/06): prior_tone_is_dev_given_prev_rule_and_prev_stds
 - Given the previous rule and the cue (11/12/13): prior_tone_is_dev_given_prev_rule_cue_and_prev_stds
@@ -160,6 +159,33 @@ def prior_tone_is_dev_given_prev_rule_cue_and_prev_stds(j, pi_rule, r_prev, cue,
     return prior_tone_is_dev_given_rule_belief_and_prev_stds(j, rule_belief, valid_positions)
 
 
+
+
+
+
+### Helper for priors
+
+# p(q_k = cue | r_k = rule) for subjects 11/12/13, keyed by the value of the `cue` column, then by rule.
+# cue_1 is associated with rule 1, cue_2 with rule 0, with probability 0.8. Rules and cues are equally
+# frequent in this design, so these values are also p(r_k = rule | q_k = cue).
+DEFAULT_CUE_RULE_LIK = {
+    'cue_1': {0: 0.2, 1: 0.8},
+    'cue_2': {0: 0.8, 1: 0.2},
+}
+
+
+def get_valid_positions_per_rule():
+    """Deviant positions allowed by each rule, D_r: {rule: positions}.
+
+    Rule 0: {2, 3, 4}. Rule 1: {4, 5, 6}. The null rule (rule 2 of subjects 04/05/06) is absent.
+    """
+
+    return {
+        0: [2, 3, 4],
+        1: [4, 5, 6]
+    }
+
+
 def prior_tone_is_dev_given_rule_belief_and_prev_stds(j, rule_belief, valid_positions):
     """Probability that the tone at position j is the deviant, given S_j and the rule belief before
     any tone rho_k: p(d_k = j | S_j), Eqs. (3)-(4).
@@ -187,30 +213,6 @@ def prior_tone_is_dev_given_rule_belief_and_prev_stds(j, rule_belief, valid_posi
                                        for r in rule_belief}
     return sum(prior_tone_is_dev_given_rule_and_prev_stds(j, r, valid_positions) * rule_belief_given_no_dev_so_far[r]
                for r in rule_belief)
-
-
-
-### Helper for priors
-
-# p(q_k = cue | r_k = rule) for subjects 11/12/13, keyed by the value of the `cue` column, then by rule.
-# cue_1 is associated with rule 1, cue_2 with rule 0, with probability 0.8. Rules and cues are equally
-# frequent in this design, so these values are also p(r_k = rule | q_k = cue).
-DEFAULT_CUE_RULE_LIK = {
-    'cue_1': {0: 0.2, 1: 0.8},
-    'cue_2': {0: 0.8, 1: 0.2},
-}
-
-
-def get_valid_positions_per_rule():
-    """Deviant positions allowed by each rule, D_r: {rule: positions}.
-
-    Rule 0: {2, 3, 4}. Rule 1: {4, 5, 6}. The null rule (rule 2 of subjects 04/05/06) is absent.
-    """
-
-    return {
-        0: [2, 3, 4],
-        1: [4, 5, 6]
-    }
 
 
 def prior_tone_is_dev_given_rule_and_prev_stds(j, r, valid_positions=None):

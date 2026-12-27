@@ -72,7 +72,7 @@ from model_RTs import prepare_trials_data
 
 # Index of each process (context) along the N_ctx axes of HAudIn's inference outputs
 sys.path.insert(0, '/home/clevyfidel/Documents/Workspace/PreProParadigm/BehavExpDataGen')
-from kalman_full import STD_CONTEXT, DEV_CONTEXT
+from models.kalman_full import STD_ID, DEV_ID
 
 # Where the leaky-integrator inputs (triallists) and both models' predictions live.
 PREPRO_DIR = '/home/clevyfidel/Documents/Workspace/PreProParadigm'
@@ -138,16 +138,19 @@ SHOW_PARAMS = True
 #   RULE_COLORS                  = rule 0 / rule 1
 #   PREDICTED_DISTRIBUTION_COLOR = density of the predicted distribution of y_t
 #   PREDICTED_MEAN_COLOR         = mean of the predicted distribution of y_t
-CONTEXT_COLORS = {STD_CONTEXT: 'tab:blue', DEV_CONTEXT: 'tab:red'}
+CONTEXT_COLORS = {STD_ID: 'tab:blue', DEV_ID: 'tab:red'}
 DPOS_COLORS = ['tab:green', 'tab:pink', 'tab:gray', 'tab:olive', 'tab:cyan']
 RULE_COLORS = {0: 'tab:purple', 1: 'tab:orange'}
 PREDICTED_DISTRIBUTION_COLOR = 'tab:purple'
 PREDICTED_MEAN_COLOR = 'tab:cyan'
 
-# Height of each panel of plot_obs_and_models, in inches (multiplied by its panel_height_scale argument), and gaps
-# between panels, in inches: below the observation panel (which carries the x tick labels), and between the others
+# Height of each panel of plot_obs_and_models and of plot_inferred_and_true_states (visualize_inference.py), in inches
+# (multiplied by their panel_height_scale argument), and gaps between panels, in inches: below the first panel (which
+# carries the x tick labels), and between the others
 PANEL_HEIGHTS = {
     'observations': 2.3,
+    'hidden_states': 2.3,
+    'state_distributions': 1.5,
     'likelihood': 0.77,
     'context_probabilities': 0.8,
     'dpos_probabilities': 0.8,
@@ -191,7 +194,7 @@ def plot_category_probabilities(ax, probabilities, category_values, category_lab
         ax: axes to plot on
         probabilities: estimated probability of each category, shape (T, number of categories), columns in the order
             of category_values
-        category_values: value of each category (e.g. STD_CONTEXT / DEV_CONTEXT, the deviant positions, the rules)
+        category_values: value of each category (e.g. STD_ID / DEV_ID, the deviant positions, the rules)
         category_labels: legend entry of each category, in the order of category_values
         category_colors: dict {category value: colour}, used for the lines and the background
         true_categories: true category of each timestep, shape (T,)
@@ -228,7 +231,7 @@ def plot_context_predictions(ax, context_means, context_variances, context_proba
     n_timesteps = context_means.shape[0]
     y_grid = np.linspace(y_limits[0], y_limits[1], 400)
     legend_handles = []
-    for i_ctx, context_label in [(STD_CONTEXT, 'std'), (DEV_CONTEXT, 'dev')]:
+    for i_ctx, context_label in [(STD_ID, 'std'), (DEV_ID, 'dev')]:
         is_predicted = ~np.isnan(context_means[:, i_ctx])
         means = context_means[is_predicted, i_ctx]
         variances = context_variances[is_predicted, i_ctx]
@@ -269,7 +272,7 @@ def plot_predicted_distribution(ax, predicted_mean, context_means, context_varia
     n_timesteps = context_means.shape[0]
     y_grid = np.linspace(y_limits[0], y_limits[1], 400)
     predicted_density = np.zeros((len(y_grid), n_timesteps))
-    for i_ctx in [STD_CONTEXT, DEV_CONTEXT]:
+    for i_ctx in [STD_ID, DEV_ID]:
         is_predicted = ~np.isnan(context_means[:, i_ctx])
         means = context_means[is_predicted, i_ctx]
         variances = context_variances[is_predicted, i_ctx]
@@ -300,7 +303,7 @@ def plot_predicted_distribution(ax, predicted_mean, context_means, context_varia
 def get_estimate_use_start_timesteps(inference_model, inference_states):
     """Timestep after which the estimates of each process are computed from the data rather than taken from their
     start values: the first tone after whose update the number of transitions of the process in the running sums
-    reaches n_transitions_before_using_estimates, under every hypothesis m about the deviant position. The predictions
+    reaches min_transitions_before_PE, under every hypothesis m about the deviant position. The predictions
     of the process are made with its estimates from the next tone on. The dev process only moves at the deviant
     position of hypothesis m, so it reaches the threshold at the tone of the latest such position in that trial.
 
@@ -309,14 +312,14 @@ def get_estimate_use_start_timesteps(inference_model, inference_states):
         inference_states: output of inference_model.inference()
 
     Returns:
-        dict {STD_CONTEXT: timestep, DEV_CONTEXT: timestep}; None for a process that never reaches the threshold
+        dict {STD_ID: timestep, DEV_ID: timestep}; None for a process that never reaches the threshold
     """
-    thresholds = np.broadcast_to(inference_model.n_transitions_before_using_estimates, (inference_model.N_ctx,))
+    thresholds = np.broadcast_to(inference_model.min_transitions_before_PE, (inference_model.N_ctx,))
     # (N_tones, N_trials, N_ctx, N_dpos) -> (N_trials * N_tones, N_ctx, N_dpos), flat tone order t = N_tones * k + j
     n_transitions = inference_states['n_transitions_ctx_trials_m'].transpose(1, 0, 2, 3).reshape(
         -1, inference_model.N_ctx, inference_model.N_dpos)
     estimate_use_start_timesteps = {}
-    for i_ctx in [STD_CONTEXT, DEV_CONTEXT]:
+    for i_ctx in [STD_ID, DEV_ID]:
         threshold_reached = np.all(n_transitions[:, i_ctx, :] >= thresholds[i_ctx], axis=1)
         if np.any(threshold_reached):
             estimate_use_start_timesteps[i_ctx] = np.argmax(threshold_reached)
@@ -337,7 +340,7 @@ def plot_parameter_estimates(ax, inference_model, inference_states, parameter_na
         inference_model: HAudIn instance that produced inference_states
         inference_states: output of inference_model.inference()
         parameter_name: key of the parameter in each merged predictor: 'tau', 'b' or 'process_noise' (a variance)
-        true_values: true value of the parameter of each process, shape (N_ctx,), index STD_CONTEXT / DEV_CONTEXT
+        true_values: true value of the parameter of each process, shape (N_ctx,), index STD_ID / DEV_ID
         comparison_estimates: list of (estimates, color, label) of the same parameter by other models (e.g. the old KF),
             estimates of shape (T,), one per timestep; plotted at the last tone of each trial, like the HAudIn estimates.
             Empty list: none
@@ -346,7 +349,7 @@ def plot_parameter_estimates(ax, inference_model, inference_states, parameter_na
     """
     estimates = np.array([kf_state[parameter_name] for kf_state in inference_states['kf_states_end_trials']])
     trial_end_timesteps = np.arange(inference_model.N_trials) * inference_model.N_tones + inference_model.N_tones - 1
-    for i_ctx, context_label in [(STD_CONTEXT, 'std'), (DEV_CONTEXT, 'dev')]:
+    for i_ctx, context_label in [(STD_ID, 'std'), (DEV_ID, 'dev')]:
         ax.plot(trial_end_timesteps, estimates[:, i_ctx], color=CONTEXT_COLORS[i_ctx], linewidth=1,
                 marker='o', markersize=2, label=context_label)
         ax.axhline(true_values[i_ctx], color=CONTEXT_COLORS[i_ctx], linestyle='--', linewidth=1, alpha=0.6,
@@ -442,7 +445,7 @@ def plot_obs_and_models(obs, contexts, models, save_path, title=None, show_lik=N
         true_rules: true rule of each timestep (constant within a trial), shape (T,); needed by
             show_category_probabilities
         true_parameters: dict {'tau', 'b', 'process_noise'} of true parameter values, one per process, shape
-            (N_ctx,), index STD_CONTEXT / DEV_CONTEXT; process_noise is a variance (sigma_q**2); needed by
+            (N_ctx,), index STD_ID / DEV_ID; process_noise is a variance (sigma_q**2); needed by
             show_parameter_estimates
         comparison_parameter_estimates: dict {parameter name ('tau', 'b' or 'process_noise'): list of
             (estimates, color, label)} of the estimates of other models (e.g. the old KF), estimates of shape
@@ -455,7 +458,7 @@ def plot_obs_and_models(obs, contexts, models, save_path, title=None, show_lik=N
             context (opacity: probability of the context x density scaled to its maximum), and the predicted
             distribution of y_t (mixture of the contexts' predictions) with its mean
         show_estimate_use_start: add one vertical line per process, on every panel, after the
-            timestep at which its estimates start being used (n_transitions_before_using_estimates)
+            timestep at which its estimates start being used (min_transitions_before_PE)
         show_parameter_estimates: add one panel per parameter (tau, b, process noise variance) with
             the estimates of each process after the merge at the end of each trial
     """
@@ -513,11 +516,11 @@ def plot_obs_and_models(obs, contexts, models, save_path, title=None, show_lik=N
         labels.append(f'{label}')
 
     # Start of the use of each process's estimates: one vertical line per process, after the timestep at which its
-    # number of transitions reaches n_transitions_before_using_estimates; drawn on every panel, keyed in this legend
+    # number of transitions reaches min_transitions_before_PE; drawn on every panel, keyed in this legend
     if show_estimate_use_start:
         estimate_use_start_timesteps = get_estimate_use_start_timesteps(inference_model, inference_states)
-        thresholds = np.broadcast_to(inference_model.n_transitions_before_using_estimates, (inference_model.N_ctx,))
-        for i_ctx, context_label in [(STD_CONTEXT, 'std'), (DEV_CONTEXT, 'dev')]:
+        thresholds = np.broadcast_to(inference_model.min_transitions_before_PE, (inference_model.N_ctx,))
+        for i_ctx, context_label in [(STD_ID, 'std'), (DEV_ID, 'dev')]:
             if estimate_use_start_timesteps[i_ctx] is not None:
                 for panel_ax in axes_by_panel.values():
                     panel_ax.axvline(estimate_use_start_timesteps[i_ctx] + 0.5, color=CONTEXT_COLORS[i_ctx],
@@ -581,9 +584,9 @@ def plot_obs_and_models(obs, contexts, models, save_path, title=None, show_lik=N
 
     # Optional panels: estimated probabilities of the categories of each categorical variable, over the true category
     if show_category_probabilities:
-        true_contexts = np.where(contexts, DEV_CONTEXT, STD_CONTEXT)
+        true_contexts = np.where(contexts, DEV_ID, STD_ID)
         plot_category_probabilities(
-            axes_by_panel['context_probabilities'], inference_states['hat_ck'], [STD_CONTEXT, DEV_CONTEXT],
+            axes_by_panel['context_probabilities'], inference_states['hat_ck'], [STD_ID, DEV_ID],
             ['std', 'dev'], CONTEXT_COLORS, true_contexts, r'$p(c_t = c \mid H_t)$')
         # p(d_k = m | H_t): (N_tones, N_trials, N_dpos) -> (N_trials * N_tones, N_dpos), flat tone order t = N_tones * k + j
         dpos_probabilities = inference_states['hat_dk_trials'].transpose(1, 0, 2).reshape(-1, inference_model.N_dpos)
